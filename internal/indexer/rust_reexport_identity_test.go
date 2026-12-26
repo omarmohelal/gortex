@@ -227,6 +227,22 @@ use crate::real::Actual;
 	}}, facts)
 }
 
+func TestParseRustUseFactsSkipsCharacterLiterals(t *testing.T) {
+	literals := []string{`'"'`, `b'"'`, `'\''`, `'\\'`, `'\u{22}'`, `'\x22'`, `'é'`}
+	for _, literal := range literals {
+		t.Run(literal, func(t *testing.T) {
+			src := "fn f<'a>(x: &'a str) { let q = " + literal + "; }\n" +
+				"use crate::real::Actual;\n" +
+				"const AFTER: &str = \"use crate::fake::After;\";\n"
+			facts := parseRustUseFacts(src, "crate/src/lib.rs")
+			require.Equal(t, []rustUseFact{{
+				fromFile: "crate/src/real.rs", sourceModule: "crate::real",
+				sourceName: "Actual", localName: "Actual",
+			}}, facts)
+		})
+	}
+}
+
 func TestResolveBareTypeViaImportsRustDuplicateAliasInOneSourceIsUnsafe(t *testing.T) {
 	g := graph.New()
 	g.AddBatch([]*graph.Node{

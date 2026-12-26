@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/zzet/gortex/internal/contracts"
 	"github.com/zzet/gortex/internal/graph"
@@ -1190,6 +1191,8 @@ func rustModuleDirectory(srcFile string) string {
 // positions and newlines. The use parser remains intentionally shallow (it
 // does not parse recursive use trees), but apparent `use` text in comments,
 // normal strings, byte strings, and raw strings cannot become import facts.
+// Character literals are blanked too, so a quote inside one does not open
+// a string.
 func maskRustNonCode(src string) string {
 	masked := []byte(src)
 	mask := func(start, end int) {
@@ -1293,11 +1296,43 @@ func maskRustNonCode(src string) string {
 				}
 			}
 			mask(start, i)
+		case src[i] == '\'':
+			if end, ok := rustCharLiteralEnd(src, i); ok {
+				mask(i, end)
+				i = end
+				continue
+			}
+			i++
 		default:
 			i++
 		}
 	}
 	return string(masked)
+}
+
+// rustCharLiteralEnd returns the offset just past the character or byte
+// literal whose opening quote is at start. A quote that begins a lifetime or
+// a loop label is not closed after one character, so ok is false for it.
+func rustCharLiteralEnd(src string, start int) (end int, ok bool) {
+	i := start + 1
+	if i >= len(src) {
+		return 0, false
+	}
+	if src[i] == '\\' {
+		// Skip the escaped byte, then find the quote: \x7f and \u{1F600}
+		// are longer than one character.
+		for i += 2; i < len(src) && src[i] != '\n'; i++ {
+			if src[i] == '\'' {
+				return i + 1, true
+			}
+		}
+		return 0, false
+	}
+	_, size := utf8.DecodeRuneInString(src[i:])
+	if i += size; i < len(src) && src[i] == '\'' {
+		return i + 1, true
+	}
+	return 0, false
 }
 
 // parseRustReExports extracts `pub use` re-export statements from a
