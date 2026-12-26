@@ -412,8 +412,10 @@ func (idx *Indexer) knownFilePaths() []string {
 // reached through OpConcat / OpCapture only, never under an alternation
 // or a zero-min repetition. Each such run is rendered to its UTF-8
 // bytes; runs shorter than three bytes are dropped (they cannot be
-// trigram-filtered). A pattern that does not parse yields no literals,
-// which is safe: the caller falls back to scanning every file.
+// trigram-filtered). A case-folded run is dropped too: the parser stores
+// one case of it and the trigram index is case-sensitive. A pattern that
+// does not parse yields no literals, which is safe: the caller falls back
+// to scanning every file.
 func extractRegexLiterals(pattern string) []string {
 	reSyn, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
@@ -424,6 +426,9 @@ func extractRegexLiterals(pattern string) []string {
 	walk = func(re *syntax.Regexp) {
 		switch re.Op {
 		case syntax.OpLiteral:
+			if re.Flags&syntax.FoldCase != 0 {
+				return
+			}
 			if s := string(re.Rune); len(s) >= 3 {
 				out = append(out, s)
 			}

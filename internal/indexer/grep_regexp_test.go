@@ -3,6 +3,9 @@
 package indexer
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"testing"
 
@@ -10,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zzet/gortex/internal/graph"
+	"github.com/zzet/gortex/internal/search/trigram"
 )
 
 func TestExtractRegexLiterals(t *testing.T) {
@@ -27,6 +31,8 @@ func TestExtractRegexLiterals(t *testing.T) {
 		{"plus keeps literal", "(abc)+", []string{"abc"}},
 		{"invalid regex yields none", "[unclosed", nil},
 		{"anchored literal", "^validateToken$", []string{"validateToken"}},
+		{"case-folded literal dropped", "(?i)hello", nil},
+		{"case-sensitive part kept", "func (?i)hello", []string{"func "}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,4 +96,15 @@ func TestGrepRegexp(t *testing.T) {
 		require.NoError(t, rerr)
 		assert.LessOrEqual(t, len(hits), 3)
 	})
+}
+
+func TestExtractRegexLiteralsKeepsCaseInsensitiveMatches(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("say hello there\n"), 0o600))
+	searcher := trigram.Build(dir, []string{"a.txt"})
+
+	for _, pattern := range []string{"hello", "(?i)hello", "(?i)HELLO"} {
+		hits := searcher.GrepRegexp(regexp.MustCompile(pattern), extractRegexLiterals(pattern), "", 0)
+		assert.Len(t, hits, 1, pattern)
+	}
 }
